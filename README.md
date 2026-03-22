@@ -1,9 +1,9 @@
 # Voice Intent Pipeline
 
-A minimal Node.js pipeline that converts voice messages into structured JSON intent objects.
+A minimal Node.js pipeline that converts voice messages into structured JSON intent objects. Features a beautiful dark-mode UI with a dynamic orb-mic animation.
 
 ```
-Voice → Web Speech API (browser) → Express backend → Gemini API → JSON output
+Voice → Web Speech API (browser) → Express backend → Google Gemini API → JSON output
 ```
 
 ## Output example
@@ -31,17 +31,17 @@ npm install
 ### 2. Configure environment
 ```bash
 cp .env.example .env
-# Edit .env and add your Anthropic API key
+# Edit .env and add your Gemini API key
 ```
 
-Your `.env` file:
-```
-ANTHROPIC_API_KEY=sk-ant-your-key-here
+Your `.env` file should look like:
+```env
+GEMINI_API_KEY=your_gemini_api_key_here
 PORT=4000
 ALLOWED_ORIGIN=http://localhost:3000
 ```
 
-Get your API key from: https://console.anthropic.com
+Get your API key from Google AI Studio: [aistudio.google.com](https://aistudio.google.com/)
 
 ### 3. Start the server
 ```bash
@@ -53,10 +53,14 @@ Or for development with auto-restart:
 npm run dev
 ```
 
-Server starts at: http://localhost:4000
-
-The demo UI is served at: http://localhost:4000
+The server and beautifully animated demo UI will start at: http://localhost:4000  
 The API endpoint is at:  http://localhost:4000/api/extract-intent
+
+## Deployment (Vercel & Netlify Ready)
+
+This application is ready for immediate serverless deployment right out-of-the box.
+- **Vercel**: A `vercel.json` file is included, and `src/server.js` exports the app correctly. Just import your GitHub repository into Vercel, configure your `.env` variables, and deploy!
+- **Netlify**: Easily deployable by wrapping the Express app in a Netlify function via `serverless-http`.
 
 ## API Reference
 
@@ -92,21 +96,22 @@ The API endpoint is at:  http://localhost:4000/api/extract-intent
 
 ## Project structure
 
-```
+```text
 voice-intent-pipeline/
 ├── src/
-│   ├── server.js            # Express server + routes
-│   └── intentExtractor.js   # Claude API integration
+│   ├── server.js            # Express server (now Vercel-ready)
+│   └── intentExtractor.js   # Gemini API integration
 ├── public/
-│   └── index.html           # Demo UI (served by Express)
-├── .env.example
+│   └── index.html           # Dark-mode animated UI (served statically)
+├── .env.example             # Environment template
+├── vercel.json              # Vercel deployment configuration
 ├── package.json
 └── README.md
 ```
 
 ## Integrating into your website
 
-Call the backend from any page:
+Call the backend from any frontend page:
 
 ```javascript
 async function extractIntent(transcript) {
@@ -118,7 +123,7 @@ async function extractIntent(transcript) {
   return res.json();
 }
 
-// Use with Web Speech API
+// Example usage with Web Speech API
 const recognition = new webkitSpeechRecognition();
 recognition.onresult = async (event) => {
   const transcript = event.results[0][0].transcript;
@@ -126,20 +131,4 @@ recognition.onresult = async (event) => {
   console.log(intent);
 };
 recognition.start();
-```
-
-## Upgrading voice input to Whisper
-
-For better accuracy (especially non-English or noisy environments), replace the
-Web Speech API with OpenAI Whisper. Add `multer` to accept audio uploads:
-
-```javascript
-// In server.js, add a /api/transcribe endpoint
-const multer = require('multer');
-const upload = multer({ storage: multer.memoryStorage() });
-
-app.post('/api/transcribe', upload.single('audio'), async (req, res) => {
-  // Forward req.file.buffer to OpenAI Whisper API
-  // Then call extractIntent() with the result
-});
 ```
