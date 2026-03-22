@@ -3,7 +3,7 @@
 A minimal Node.js pipeline that converts voice messages into structured JSON intent objects.
 
 ```
-Voice → Web Speech API (browser) → Express backend → Claude API → JSON output
+Voice → Web Speech API (browser) → Express backend → Gemini API → JSON output
 ```
 
 ## Output example
