@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voice Intent Pipeline</title>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    /* ── Ported CSS from reference index.html ── */
+    :root{
+      --bg:#07070d;--surface:#0f0f18;--surface2:#181824;--border:#252535;
+      --accent:#7c6dfa;--accent3:#6dfabd;
+      --text:#e8e8f2;--text-dim:#6a6a8a;--red:#fa6d7c;
+      --tts:#6dfabd;--gold:#f5c842;--glow:rgba(124,109,250,.35);
+      --success: #16a34a; --warn: #d97706; --danger: #fa6d7c;
+      --mono: 'DM Mono', monospace;
+      --radius: 10px;
+    }
+    *{margin:0;padding:0;box-sizing:border-box;}
+    body{
+      background:var(--bg); color:var(--text); font-family:'Syne',sans-serif;
+      min-height:100vh; display:flex; flex-direction:column; align-items:center; overflow-x:hidden;
+      padding: 40px 16px;
+    }
+    body::before{
+      content:'';position:fixed;inset:0;
+      background:radial-gradient(ellipse 70% 50% at 15% 10%,rgba(124,109,250,.06) 0%,transparent 65%),
+                 radial-gradient(ellipse 50% 40% at 85% 90%,rgba(224,109,250,.04) 0%,transparent 60%);
+      pointer-events:none;z-index:0;
+    }
+
+    .container{
+      position:relative; z-index:1; width:100%; max-width:560px;
+      display:flex; flex-direction:column; gap:16px;
+    }
+
+    header{margin-bottom:8px; display:flex;flex-direction:column; gap:4px; border-bottom:1px solid var(--border); padding-bottom:16px;}
+    header h1{
+      font-size: 24px; font-weight:800; line-height:1;
+      background:linear-gradient(135deg,var(--text) 30%,var(--accent) 100%);
+      -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;
+    }
+    header p{font-size:14px; color:var(--text-dim); font-family:var(--mono);}
+
+    /* ── Cards ── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+    }
+    .card-label {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      margin-bottom: 14px;
+    }
+
+    /* ── Stage pills ── */
+    .stages {
+      display: flex;
+      align-items: center;
+      gap: 0;
+      margin-bottom: 16px;
+      border-radius: var(--radius);
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .stage {
+      flex: 1;
+      text-align: center;
+      font-size: 12px;
+      font-family: var(--mono);
+      padding: 8px 4px;
+      background: var(--surface2);
+      color: var(--text-dim);
+      transition: all 0.2s;
+      border-right: 1px solid var(--border);
+    }
+    .stage:last-child { border-right: none; }
+    .stage.active { background: rgba(124,109,250,.1); color: var(--accent); }
+    .stage.done   { background: rgba(109,250,189,.1); color: var(--tts); }
+    .stage.error  { background: rgba(250,109,124,.1); color: var(--red); }
+
+    /* ── Orb ── */
+    .orb-section{display:flex;flex-direction:column;align-items:center;gap:16px;padding:20px 0 4px;}
+    .orb-wrap{position:relative;width:230px;height:230px;display:flex;align-items:center;justify-content:center;}
+    #auraCanvas{position:absolute;inset:0;width:230px;height:230px;pointer-events:none;}
+    .mic-btn{
+      width:94px;height:94px;border-radius:50%;border:2px solid var(--border);
+      background:var(--surface2);cursor:pointer;display:flex;align-items:center;
+      justify-content:center;position:relative;z-index:2;
+      transition:all .28s cubic-bezier(.34,1.56,.64,1);
+    }
+    .mic-btn:hover{transform:scale(1.07);border-color:var(--accent);box-shadow:0 0 30px var(--glow);}
+    .mic-btn.rec{
+      background:linear-gradient(140deg,#4a3dd8,var(--accent));border-color:var(--accent);
+      box-shadow:0 0 50px var(--glow),0 0 100px rgba(124,109,250,.1);transform:scale(1.04);
+    }
+    .mic-btn.proc{
+      background:linear-gradient(140deg,#4a3a10,#8a7020);border-color:var(--gold);
+      box-shadow:0 0 50px rgba(245,200,66,.3);animation:proc-pulse 1s ease-in-out infinite;
+    }
+    @keyframes proc-pulse{0%,100%{box-shadow:0 0 50px rgba(245,200,66,.3)}50%{box-shadow:0 0 70px rgba(245,200,66,.55)}}
+    .mic-btn svg{width:34px;height:34px;color:var(--text-dim);transition:color .25s;pointer-events:none;}
+    .mic-btn.rec svg,.mic-btn.proc svg{color:#fff;}
+
+    /* Waveform */
+    .waveform{display:flex;align-items:center;gap:3px;height:28px;}
+    .bar{width:3px;border-radius:2px;background:var(--accent);height:4px;opacity:.2;transition:background .4s;}
+    .rec-mode .bar{opacity:.85;animation:wv .75s ease-in-out infinite alternate;}
+    .proc-mode .bar{background:var(--gold);opacity:.85;animation:wv .35s ease-in-out infinite alternate;}
+    .bar:nth-child(1){animation-delay:0s}.bar:nth-child(2){animation-delay:.08s}.bar:nth-child(3){animation-delay:.16s}
+    .bar:nth-child(4){animation-delay:.04s}.bar:nth-child(5){animation-delay:.12s}.bar:nth-child(6){animation-delay:.2s}
+    .bar:nth-child(7){animation-delay:.09s}.bar:nth-child(8){animation-delay:.25s}.bar:nth-child(9){animation-delay:.06s}
+    .bar:nth-child(10){animation-delay:.14s}.bar:nth-child(11){animation-delay:.22s}.bar:nth-child(12){animation-delay:.1s}
+    @keyframes wv{0%{height:4px}100%{height:24px}}
+    
+    .orb-hint{font-family:var(--mono);font-size:11px;color:var(--text-dim);letter-spacing:.07em;text-align:center;min-height:16px;}
+
+    /* ── Transcript ── */
+    #transcript {
+      width: 100%;
+      min-height: 80px;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      font-size: 14px;
+      font-family: var(--mono);
+      color: var(--text);
+      background: var(--surface2);
+      resize: vertical;
+      outline: none;
+      line-height: 1.5;
+      transition: border-color 0.15s;
+    }
+    #transcript:focus { border-color: var(--accent); }
+    #transcript::placeholder { color: var(--text-dim); opacity: 0.5; }
+
+    .row { display: flex; gap: 8px; margin-top: 10px; }
+
+    /* ── Buttons ── */
+    .btn {
+      padding: 9px 18px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      font-family: 'Syne', sans-serif;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      color: var(--text);
+      transition: all 0.2s;
+    }
+    .btn:hover:not(:disabled) { background: rgba(124,109,250,.1); border-color: var(--accent); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .btn-primary:hover:not(:disabled) { background: #6a5de8; border-color: #6a5de8; transform:scale(1.02); }
+
+    /* ── Examples ── */
+    .examples { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .ex-chip {
+      font-size: 11px;
+      font-family: var(--mono);
+      padding: 5px 10px;
+      border: 1px solid var(--border);
+      border-radius: 99px;
+      background: var(--surface2);
+      cursor: pointer;
+      color: var(--text-dim);
+      transition: all 0.2s;
+    }
+    .ex-chip:hover { border-color: var(--accent); color: var(--text); }
+
+    /* ── Output ── */
+    #output-card { display: none; }
+
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .badge {
+      font-size: 10px;
+      font-family: var(--mono);
+      padding: 4px 10px;
+      border-radius: 99px;
+      border: 1px solid transparent;
+      letter-spacing: .05em;
+    }
+    .badge-intent  { background: rgba(124,109,250,.1); color: var(--accent); border-color: rgba(124,109,250,.2); }
+    .badge-message { background: rgba(109,250,189,.1); color: var(--tts); border-color: rgba(109,250,189,.2); }
+    .badge-time    { background: rgba(245,200,66,.1); color: var(--gold); border-color: rgba(245,200,66,.2); }
+    .badge-date    { background: rgba(245,200,66,.1); color: var(--gold); border-color: rgba(245,200,66,.2); }
+    .badge-contact { background: rgba(250,109,124,.1); color: var(--red); border-color: rgba(250,109,124,.2); }
+    .badge-conf-high   { background: rgba(109,250,189,.1); color: var(--tts); border-color: rgba(109,250,189,.2); }
+    .badge-conf-medium { background: rgba(245,200,66,.1); color: var(--gold); border-color: rgba(245,200,66,.2); }
+    .badge-conf-low    { background: rgba(250,109,124,.1); color: var(--red); border-color: rgba(250,109,124,.2); }
+
+    pre#json-output {
+      font-family: var(--mono);
+      font-size: 13px;
+      line-height: 1.7;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--text);
+    }
+    .jk { color: var(--accent); }    /* JSON key   */
+    .jv { color: var(--tts); }       /* JSON value */
+    .jn { color: var(--text-dim); }  /* JSON null  */
+    .jb { color: var(--gold); }      /* JSON bool  */
+
+    /* ── Status message ── */
+    #status {
+      font-size: 13px;
+      font-family: var(--mono);
+      color: var(--text-dim);
+      min-height: 20px;
+      text-align: center;
+    }
+    #status.err { color: var(--red); }
+
+    /* ── No-speech fallback ── */
+    #no-speech-msg { display: none; font-size: 12px; font-family:var(--mono); color: var(--gold); margin-top: 8px; text-align:center;}
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>Voice Intent Pipeline</h1>
+    <p>Speak a command → get structured JSON output</p>
+  </header>
+
+  <!-- Stage indicators -->
+  <div class="stages">
+    <div class="stage" id="s1">1 · Record</div>
+    <div class="stage" id="s2">2 · Transcribe</div>
+    <div class="stage" id="s3">3 · Extract</div>
+    <div class="stage" id="s4">4 · Output</div>
+  </div>
+
+  <!-- Voice input -->
+  <div class="card">
+    <div class="card-label">Voice input</div>
+
+    <div class="orb-section">
+      <div class="orb-wrap">
+        <canvas id="auraCanvas" width="230" height="230"></canvas>
+        <button class="mic-btn" id="micBtn" title="Click to record">
+          <svg id="micIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="2" width="6" height="11" rx="3"/>
+            <path d="M5 10a7 7 0 0 0 14 0"/>
+            <line x1="12" y1="19" x2="12" y2="22"/>
+            <line x1="8" y1="22" x2="16" y2="22"/>
+          </svg>
+        </button>
+      </div>
+      <div class="waveform" id="waveform">
+        <div class="bar"></div><div class="bar"></div><div class="bar"></div>
+        <div class="bar"></div><div class="bar"></div><div class="bar"></div>
+        <div class="bar"></div><div class="bar"></div><div class="bar"></div>
+        <div class="bar"></div><div class="bar"></div><div class="bar"></div>
+      </div>
+      <p class="orb-hint" id="orbHint">Click the orb to start recording</p>
+    </div>
+
+    <p id="no-speech-msg">⚠ Speech recognition not available in this browser. Type directly below.</p>
+  </div>
+
+  <!-- Transcript -->
+  <div class="card">
+    <div class="card-label">Transcript <span style="font-weight:400;opacity:0.6">(edit if needed)</span></div>
+    <textarea id="transcript" placeholder='Try: "Remind me to call John at 3 PM tomorrow"' rows="3"></textarea>
+    <div class="examples">
+      <span class="ex-chip" onclick="setExample(this)">Remind me to take medicine at 8 PM</span>
+      <span class="ex-chip" onclick="setExample(this)">Set an alarm for 6:30 AM</span>
+      <span class="ex-chip" onclick="setExample(this)">Call Sarah tomorrow afternoon</span>
+      <span class="ex-chip" onclick="setExample(this)">Add buy groceries to my todo list</span>
+    </div>
+    <div class="row">
+      <button class="btn btn-primary" id="analyze-btn" onclick="analyzeIntent()" disabled>
+        Extract intent →
+      </button>
+      <button class="btn" onclick="reset()">Clear</button>
+    </div>
+  </div>
+
+  <!-- Status -->
+  <p id="status"></p>
+
+  <!-- Output -->
+  <div class="card" id="output-card">
+    <div class="card-label">Structured output</div>
+    <div class="badges" id="badges"></div>
+    <pre id="json-output"></pre>
+  </div>
+</div>
+
+<script>
+  // ── AURA CANVAS LOGIC ────────────────────────────────────────────────────────
+  const canvas = document.getElementById('auraCanvas');
+  const ctx    = canvas.getContext('2d');
+  const CX=115, CY=115;
+  let orbState = 'idle'; // idle | rec | proc
+  let audioLvl=0, procLvl=0, phase=0;
+
+  function sn(t,s){
+    s=s||0;
+    return Math.sin(t*1.4+s)*.38 + Math.sin(t*2.9+s*1.7)*.28
+         + Math.sin(t*5.3+s*.9)*.20 + Math.sin(t*9.1+s*2.3)*.14;
+  }
+
+  function drawOrb(){
+    ctx.clearRect(0,0,230,230);
+    phase += 0.016;
+    var lvl = orbState==='rec' ? audioLvl : orbState==='proc' ? procLvl : 0;
+    var c1,c2;
+    if(orbState==='rec'){ c1='#7c6dfa'; c2='#c06dfa'; }
+    else if(orbState==='proc'){ c1='#f5c842'; c2='#fa9a42'; }
+    else { c1='#32305a'; c2='#22203a'; }
+    var baseR=54, bulge=20+lvl*42;
+    var layers = orbState==='idle' ? 2 : 5;
+    for(var l=layers;l>=1;l--){
+      blobDraw(baseR*(1+l*0.21+lvl*0.09*l), bulge*0.55/l, l*1.5, orbState==='idle'?0.045:(0.06+lvl*0.22)/l, c1, c2, l, false);
+    }
+    blobDraw(baseR, bulge, 0, 1, c1, c2, 0, true);
+    var ig=ctx.createRadialGradient(CX-7,CY-7,2,CX,CY,baseR*.6);
+    ig.addColorStop(0, orbState==='idle'?'rgba(255,255,255,.05)':orbState==='rec'?'rgba(190,170,255,.30)':orbState==='proc'?'rgba(255,220,100,.30)':'rgba(150,255,210,.30)');
+    ig.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.beginPath(); ctx.arc(CX,CY,baseR*.6,0,Math.PI*2);
+    ctx.fillStyle=ig; ctx.fill();
+  }
+
+  function blobDraw(baseR, bulge, phOff, alpha, c1, c2, layer, isCore){
+    var N=8, pts=[];
+    for(var i=0;i<N;i++){
+      var a=i/N*Math.PI*2;
+      var n=sn(phase*.95+i*.85+phOff, i+layer*2.7);
+      pts.push([CX+Math.cos(a)*(baseR+n*bulge), CY+Math.sin(a)*(baseR+n*bulge)]);
+    }
+    ctx.save(); ctx.globalAlpha=alpha; ctx.beginPath();
+    for(var i=0;i<N;i++){
+      var p0=pts[(i-1+N)%N],p1=pts[i],p2=pts[(i+1)%N],p3=pts[(i+2)%N];
+      if(i===0) ctx.moveTo(p1[0],p1[1]);
+      ctx.bezierCurveTo(p1[0]+(p2[0]-p0[0])/6,p1[1]+(p2[1]-p0[1])/6, p2[0]-(p3[0]-p1[0])/6,p2[1]-(p3[1]-p1[1])/6, p2[0],p2[1]);
+    }
+    ctx.closePath();
+    if(isCore){
+      var g=ctx.createRadialGradient(CX-9,CY-9,3,CX,CY,baseR+bulge*.55);
+      g.addColorStop(0,c2); g.addColorStop(.5,c1); g.addColorStop(1,c1+'77');
+      ctx.fillStyle=g; ctx.shadowColor=c1; ctx.shadowBlur=22+audioLvl*18;
+    } else {
+      ctx.fillStyle=c1; ctx.shadowColor=c1; ctx.shadowBlur=8;
+    }
+    ctx.fill(); ctx.restore();
+  }
+  (function loop(){ drawOrb(); requestAnimationFrame(loop); })();
+
+  /* Animation helpers */
+  var audioCtx2=null, analyser=null, dataArr=null, smoothLvl=0, analyserOn=false;
+  var currentStream=null;
+
+  function startAnalyser(stream){
+    try{
+      audioCtx2 = new (window.AudioContext||window.webkitAudioContext)();
+      var src = audioCtx2.createMediaStreamSource(stream);
+      analyser = audioCtx2.createAnalyser(); analyser.fftSize=256;
+      dataArr = new Uint8Array(analyser.frequencyBinCount);
+      src.connect(analyser); analyserOn=true;
+      (function tick(){
+        if(!analyserOn){ audioLvl=0; smoothLvl=0; return; }
+        analyser.getByteFrequencyData(dataArr);
+        var s=0; for(var i=0;i<dataArr.length;i++) s+=dataArr[i];
+        var raw=s/dataArr.length/120;
+        smoothLvl=smoothLvl*.72+raw*.28;
+        audioLvl=Math.min(1,smoothLvl*2.4);
+        requestAnimationFrame(tick);
+      })();
+    }catch(e){
+      console.warn("AudioContext error", e);
+    }
+  }
+  function stopAnalyser(){ analyserOn=false; audioLvl=0; smoothLvl=0; }
+
+  var procAnimId, procP=0;
+  function startProcAnim(){ procP=0; (function t(){ procP+=.08; procLvl=.5+Math.sin(procP)*.4; procAnimId=requestAnimationFrame(t); })(); }
+  function stopProcAnim(){ cancelAnimationFrame(procAnimId); procLvl=0; }
+
+  function setOrbMode(mode){
+    const micBtn = document.getElementById('micBtn');
+    const waveformEl = document.getElementById('waveform');
+    micBtn.classList.remove('rec','proc');
+    waveformEl.classList.remove('rec-mode','proc-mode');
+    if(mode){ micBtn.classList.add(mode); waveformEl.classList.add(mode+'-mode'); }
+  }
+
+  function micSvg(){ return '<rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/>'; }
+  function spinSvg(){ return '<circle cx="12" cy="12" r="9" stroke-dasharray="28 56" stroke-linecap="round"><animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur="0.8s" repeatCount="indefinite"/></circle>'; }
+
+
+  // ── Speech Recognition setup ─────────────────────────────────────────────────
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recognition = null;
+  let isRecording = false;
+
+  const micBtn = document.getElementById('micBtn');
+  const micIcon = document.getElementById('micIcon');
+  const orbHint = document.getElementById('orbHint');
+
+  if (SpeechRec) {
+    recognition = new SpeechRec();
+    recognition.lang = 'en-US';
+    recognition.interimResults = true;
+    recognition.continuous = false;
+
+    recognition.onresult = (event) => {
+      let final = '', interim = '';
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        if (event.results[i].isFinal) final += event.results[i][0].transcript;
+        else interim += event.results[i][0].transcript;
+      }
+      document.getElementById('transcript').value = final || interim;
+      if (final) enableAnalyze();
+    };
+
+    recognition.onend = () => stopRecording();
+
+    recognition.onerror = (e) => {
+      stopRecording();
+      setStatus(`Mic error: ${e.error}. Type your message instead.`, 'err');
+    };
+  } else {
+    micBtn.disabled = true;
+    document.getElementById('no-speech-msg').style.display = 'block';
+  }
+
+  // ── Recording controls ───────────────────────────────────────────────────────
+  micBtn.addEventListener('click', () => {
+    if (orbState === 'proc') return; // disabled while processing
+    if (isRecording) {
+      if(recognition) recognition.stop();
+      else stopRecording();
+    } else {
+      startRecording();
+    }
+  });
+
+  async function startRecording() {
+    if (!recognition) return;
+    
+    // Get mic stream for visualizer
+    try {
+      currentStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      startAnalyser(currentStream);
+    } catch (e) {
+      console.warn("Could not start visualizer", e);
+    }
+
+    isRecording = true;
+    orbState = 'rec';
+    setOrbMode('rec');
+    micIcon.innerHTML = micSvg();
+    
+    setStage(1);
+    orbHint.textContent = 'Recording… click orb to stop';
+    document.getElementById('transcript').value = '';
+    document.getElementById('analyze-btn').disabled = true;
+    document.getElementById('output-card').style.display = 'none';
+    setStatus('Listening…');
+    recognition.start();
+  }
+
+  function stopRecording() {
+    isRecording = false;
+    orbState = 'idle';
+    setOrbMode('');
+    micIcon.innerHTML = micSvg();
+
+    stopAnalyser();
+    if (currentStream) { currentStream.getTracks().forEach(t => t.stop()); currentStream = null; }
+
+    orbHint.textContent = 'Click the orb to start recording';
+    const txt = document.getElementById('transcript').value.trim();
+    if (txt) { enableAnalyze(); setStage(2); setStatus('Transcript ready. Click "Extract intent".'); }
+    else setStatus('');
+  }
+
+  // ── Helpers ─────────────────────────────────────────────────────────────────
+  function enableAnalyze() {
+    document.getElementById('analyze-btn').disabled = false;
+  }
+
+  function setStage(n) {
+    ['s1', 's2', 's3', 's4'].forEach((id, i) => {
+      const el = document.getElementById(id);
+      el.className = 'stage' + (i + 1 < n ? ' done' : i + 1 === n ? ' active' : '');
+    });
+  }
+
+  function setStageError(n) {
+    document.getElementById(`s${n}`).className = 'stage error';
+  }
+
+  function setStatus(msg, type = '') {
+    const el = document.getElementById('status');
+    el.textContent = msg;
+    el.className = type;
+  }
+
+  function setExample(el) {
+    document.getElementById('transcript').value = el.textContent;
+    enableAnalyze();
+    setStage(2);
+    setStatus('Example loaded. Click "Extract intent".');
+  }
+
+  function reset() {
+    document.getElementById('transcript').value = '';
+    document.getElementById('analyze-btn').disabled = true;
+    document.getElementById('output-card').style.display = 'none';
+    document.getElementById('badges').innerHTML = '';
+    document.getElementById('json-output').innerHTML = '';
+    setStatus('');
+    ['s1', 's2', 's3', 's4'].forEach(id => {
+      document.getElementById(id).className = 'stage';
+    });
+  }
+
+  // ── Intent extraction ────────────────────────────────────────────────────────
+  async function analyzeIntent() {
+    const transcript = document.getElementById('transcript').value.trim();
+    if (!transcript) return;
+
+    setStage(3);
+    setStatus('Extracting intent…');
+    document.getElementById('analyze-btn').disabled = true;
+    document.getElementById('output-card').style.display = 'none';
+
+    // UI Feedback: Spin the orb
+    orbState = 'proc';
+    setOrbMode('proc');
+    startProcAnim();
+    micIcon.innerHTML = spinSvg();
+
+    try {
+      const res = await fetch('/api/extract-intent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transcript }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || err.error || `HTTP ${res.status}`);
+      }
+
+      const data = await res.json();
+      renderOutput(data);
+      setStage(4);
+      ['s1', 's2', 's3', 's4'].forEach(id => {
+        document.getElementById(id).className = 'stage done';
+      });
+      setStatus('');
+    } catch (err) {
+      setStageError(3);
+      setStatus(`Error: ${err.message}`, 'err');
+    } finally {
+      document.getElementById('analyze-btn').disabled = false;
+      
+      // Stop orb spin
+      stopProcAnim();
+      orbState = 'idle';
+      setOrbMode('');
+      micIcon.innerHTML = micSvg();
+    }
+  }
+
+  // ── Render output ────────────────────────────────────────────────────────────
+  function renderOutput(data) {
+    const card = document.getElementById('output-card');
+    card.style.display = 'block';
+
+    // Badges
+    const badgesEl = document.getElementById('badges');
+    badgesEl.innerHTML = '';
+    const add = (label, val, cls) => {
+      if (val && val !== 'unknown') {
+        const b = document.createElement('span');
+        b.className = `badge ${cls}`;
+        b.textContent = `${label}: ${val}`;
+        badgesEl.appendChild(b);
+      }
+    };
+    add('intent',     data.intent,     'badge-intent');
+    add('task',       data.message,    'badge-message');
+    add('time',       data.time,       'badge-time');
+    add('date',       data.date,       'badge-date');
+    add('contact',    data.contact,    'badge-contact');
+    if (data.confidence) {
+      const b = document.createElement('span');
+      b.className = `badge badge-conf-${data.confidence}`;
+      b.textContent = `confidence: ${data.confidence}`;
+      badgesEl.appendChild(b);
+    }
+
+    // Syntax-highlighted JSON
+    const json = JSON.stringify(data, null, 2);
+    document.getElementById('json-output').innerHTML = colorizeJSON(json);
+  }
+
+  function colorizeJSON(json) {
+    return json
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"([^"]+)":/g, '<span class="jk">"$1"</span>:')
+      .replace(/: "([^"]+)"/g, ': <span class="jv">"$1"</span>')
+      .replace(/: (true|false)/g, ': <span class="jb">$1</span>')
+      .replace(/: null/g, ': <span class="jn">$null</span>');
+  }
+
+  // Allow typing directly in textarea to enable button
+  document.getElementById('transcript').addEventListener('input', function () {
+    if (this.value.trim()) enableAnalyze();
+    else document.getElementById('analyze-btn').disabled = true;
+  });
+</script>
+</body>
+</html>
